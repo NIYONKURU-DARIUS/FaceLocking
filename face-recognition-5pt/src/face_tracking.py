@@ -11,6 +11,7 @@ import numpy as np
 
 from src.align import align_face_5pt
 from src.face_signals import FaceSignalExtractor
+from src.tts_speaker import TTSSpeaker
 from src.haar_5pt import Haar5ptDetector          # <-- was "HaarFaceMesh5pt" from src.recognize
 from src.recognize import (
     ArcFaceEmbedderONNX,
@@ -228,6 +229,8 @@ def main():
     parser.add_argument("--max-frames", type=int, default=0, help="quit after N frames in --signal mode (0 = never)")
     parser.add_argument("--width", type=int, default=0, help="requested camera width (0 = driver default)")
     parser.add_argument("--height", type=int, default=0, help="requested camera height (0 = driver default)")
+    parser.add_argument("--speak", action="store_true", help="enable real-time voice feedback for events (blink, smile, target found/lost)")
+    parser.add_argument("--speak-rate", type=int, default=175, help="TTS speech rate in words per minute (default: 175)")
     args = parser.parse_args()
 
     # max_faces=8 is the load-bearing change vs. the Part 1 detector: the
@@ -250,6 +253,7 @@ def main():
         smile_on=args.smile_on,
         smile_off=args.smile_off,
     )
+    speaker = TTSSpeaker(enabled=args.speak, rate=args.speak_rate)
 
     cap = cv2.VideoCapture(args.camera, cv2.CAP_DSHOW)
     if not cap.isOpened():
@@ -269,6 +273,9 @@ def main():
     last_face_state = None
     calibrated_msg_timer = 0
     frame_n = 0
+    prev_locked = False          # track transition for "Target found/lost"
+    prev_smiling = False         # track smile transition
+    prev_eyes_closed = False     # track eyes-closed transition
 
     try:
         while True:
@@ -280,6 +287,14 @@ def main():
             locked_face, position = tracker.update(frame)
             view = frame.copy() if not args.signal else None
 
+            # ── TTS: target found / lost transitions ─────────────────────────
+            now_locked = locked_face is not None
+            if now_locked and not prev_locked:
+                speaker.say(f"Target found: {args.target}")
+            elif not now_locked and prev_locked:
+                speaker.say("Target lost")
+            prev_locked = now_locked
+
             face_state = None
             if locked_face is not None:
                 box = tracker.box(locked_face)
@@ -287,8 +302,26 @@ def main():
                 if face_state is not None:
                     signal_miss_count = 0
                     last_face_state = face_state
+
+                    # ── TTS: blink (single event) ─────────────────────────────
                     if face_state.blink:
                         blink_total += 1
+                        speaker.say("Blink")
+
+                    # ── TTS: eyes closed → opened transitions ─────────────────
+                    if face_state.eyes_closed and not prev_eyes_closed:
+                        speaker.say("Eyes closed")
+                    elif not face_state.eyes_closed and prev_eyes_closed:
+                        speaker.say("Eyes open")
+                    prev_eyes_closed = face_state.eyes_closed
+
+                    # ── TTS: smile / neutral transitions ──────────────────────
+                    if face_state.smiling and not prev_smiling:
+                        speaker.say("Smiling")
+                    elif not face_state.smiling and prev_smiling:
+                        speaker.say("Neutral")
+                    prev_smiling = face_state.smiling
+
                 else:
                     signal_miss_count += 1
                     # Only reset if landmarks were missed for several consecutive frames
@@ -297,6 +330,8 @@ def main():
             else:
                 signals.reset()
                 signal_miss_count = 0
+                prev_eyes_closed = False
+                prev_smiling = False
 
             if args.signal:
                 out = signal_dict(tracker.state.name, args.target,
@@ -354,6 +389,7 @@ def main():
     finally:
         cap.release()
         signals.close()
+        speaker.close()
         cv2.destroyAllWindows()
 
 

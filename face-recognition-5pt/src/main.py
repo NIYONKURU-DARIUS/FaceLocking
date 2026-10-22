@@ -31,6 +31,8 @@ from machine import Pin, PWM
 from umqtt.simple import MQTTClient
 
 
+import utils.transport
+import utils.session
 # ============================================================
 # WIFI / MQTT CONFIGURATION
 # ============================================================

@@ -1,0 +1,5 @@
+Scenario,Total Frames,Confirmed %,Temporary %,Unknown %,Avg Confidence,Identity Switches,Face Detections,Body Detections
+baseline,10,0.0%,0.0%,100.0%,0.000,0,0,10
+head_turn,11,0.0%,0.0%,100.0%,0.000,0,0,11
+occlusion,4,0.0%,0.0%,100.0%,0.000,0,0,4
+path_crossing,7,0.0%,0.0%,100.0%,0.000,0,0,7
